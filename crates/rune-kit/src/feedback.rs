@@ -1,10 +1,10 @@
 //! Spinner, Loader, Progress and ProgressCircle (`@opencode/ui` components/spinner,
-//! feedback/loader, components/progress, feedback/progress-circle).
+//! feedback/loader, components/progress, feedback/progress-circle), and Skeleton.
 //!
 //! Renderer-owned loops cool through presence on removal; the spinner's run on the wall clock,
 //! so every spinner on screen keeps one phase.
 
-use rune::{Color, El, Icon, col, el, icon, row, spacer, text};
+use rune::{Color, Cycle, El, Icon, col, el, icon, row, spacer, text};
 
 use crate::Kit;
 
@@ -105,6 +105,112 @@ impl Loader {
 }
 
 impl Default for Loader {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The skeleton's pulse: full, half, full again over two seconds, on the wall clock so every
+/// skeleton on screen pulses together. Held at full under reduced motion.
+const PULSE: Cycle = Cycle {
+    period: 2.0,
+    phase: 0.0,
+    stops: &[(0.0, 1.0), (0.5, 0.5), (1.0, 1.0)],
+    still: 1.0,
+    fps: Cycle::DISPLAY_RATE,
+};
+
+/// A loading placeholder in the shape of content that hasn't arrived (`Skeleton`): a rounded
+/// block, or a few text-line bars, in `surface_base` that pulses between full and half opacity
+/// every two seconds. All skeletons share the wall clock's phase, so a list of placeholder
+/// cards pulses as one, and under reduced motion they hold still. They're hidden from
+/// assistive technology; mark the region they stand in for with `.busy(true)` instead.
+///
+/// Fills its parent's width and is 16 points tall by default. Size it to the content it stands
+/// for so nothing shifts when that content lands:
+///
+/// ```no_run
+/// # use rune_kit::{Kit, Skeleton};
+/// # fn card(k: &Kit) -> rune::El {
+/// rune::col().gap(8.0)
+///     .child(Skeleton::new().height(180.0).radius(12.0).build(k)) // thumbnail
+///     .child(Skeleton::new().lines(2).build(k)) // title
+///     .child(Skeleton::new().circle(36.0).build(k)) // avatar
+/// # }
+/// ```
+pub struct Skeleton {
+    width: Option<f32>,
+    height: f32,
+    radius: Option<f32>,
+    lines: u32,
+    color: Option<Color>,
+}
+
+impl Skeleton {
+    pub fn new() -> Skeleton {
+        Skeleton { width: None, height: 16.0, radius: None, lines: 1, color: None }
+    }
+    /// A fixed width in points; the parent's full width by default.
+    pub fn width(mut self, w: f32) -> Self {
+        self.width = Some(w);
+        self
+    }
+    /// The block's height, or each line's under [`Skeleton::lines`]; 16 points by default.
+    pub fn height(mut self, h: f32) -> Self {
+        self.height = h;
+        self
+    }
+    /// A `w` × `h` block.
+    pub fn size(self, w: f32, h: f32) -> Self {
+        self.width(w).height(h)
+    }
+    /// A circle `d` points across, for an avatar or an icon.
+    pub fn circle(self, d: f32) -> Self {
+        self.size(d, d).radius(d * 0.5)
+    }
+    /// Corner radius; the kit's small radius by default.
+    pub fn radius(mut self, r: f32) -> Self {
+        self.radius = Some(r);
+        self
+    }
+    /// `n` stacked bars for a paragraph that hasn't loaded, 8 points apart, the last one 60%
+    /// as wide as the rest so the block reads as text.
+    pub fn lines(mut self, n: u32) -> Self {
+        self.lines = n.max(1);
+        self
+    }
+    /// The block's colour; `surface_base`, the empty progress track's, by default.
+    pub fn color(mut self, c: Color) -> Self {
+        self.color = Some(c);
+        self
+    }
+    pub fn build(self, k: &Kit) -> El {
+        let fill = self.color.unwrap_or(k.c.surface_base);
+        let radius = self.radius.unwrap_or(k.radius.sm);
+        let bar = |i: u32| {
+            let last = self.lines > 1 && i + 1 == self.lines;
+            let b = el().key(format!("bar{i}")).h(self.height).radius(radius).fill(fill);
+            match self.width {
+                Some(w) => b.w(if last { w * 0.6 } else { w }),
+                None if last => b.w_frac(0.6),
+                None => b.w_full(),
+            }
+        };
+        let root = if self.lines == 1 {
+            bar(0)
+        } else {
+            let col = col().gap(8.0);
+            let col = match self.width {
+                Some(w) => col.w(w),
+                None => col.w_full(),
+            };
+            col.children((0..self.lines).map(bar))
+        };
+        root.cycle(PULSE).a11y_hidden()
+    }
+}
+
+impl Default for Skeleton {
     fn default() -> Self {
         Self::new()
     }
