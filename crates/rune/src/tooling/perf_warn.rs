@@ -3,9 +3,10 @@
 //! changed what shows when nothing did, a window that keeps drawing while idle, a slow first
 //! frame, something that commits the view on most frames of a scroll, an app stepping its own
 //! scroll glide, and (mistakes rather than slowness) a `memo` whose root already had another
-//! key, a `memo` id reused in the same view build, or `reveal_selected` on a `virtual_rows`
-//! list. Each warns once per site, on stderr; `RUNE_PERF_WARN=0` silences them. Release builds
-//! contain none of it. `budget` is the exception: an opt-in line per slow commit, in any build.
+//! key, a `memo` id reused in the same view build, `reveal_selected` on a `virtual_rows`
+//! list, or a `live_text` binding the element can't apply. Each warns once per site, on
+//! stderr; `RUNE_PERF_WARN=0` silences them. Release builds contain none of it. `budget` is
+//! the exception: an opt-in line per slow commit, in any build.
 
 pub(crate) mod budget;
 mod commits;
@@ -258,6 +259,17 @@ pub(crate) fn memo_id_reused(id: &str, site: &std::panic::Location) {
     warn_once(format!("memo id {site}"), || format!(
         "memo id {id:?} at {site} was already used in this build, so this call built uncached: \
          give each memo in the same scope a distinct id"
+    ));
+}
+
+/// `El::live_text`, called at `site`, can't replace the text in place because `conflict`, so
+/// the element keeps its authored text and never shows a `LiveText::set`.
+#[cfg(debug_assertions)]
+pub(crate) fn live_text_ignored(site: &std::panic::Location, conflict: &str) {
+    warn_once(format!("live_text {site}"), || format!(
+        "`live_text` at {site} is ignored because {conflict}, so the element keeps its authored \
+         text: bind a plain `text(..)` element (wrap, truncate and `max_lines` are fine), or \
+         rebuild the rich text from the view when its value changes"
     ));
 }
 

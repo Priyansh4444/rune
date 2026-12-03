@@ -501,3 +501,55 @@ fn memo_with_hash_and_region_id_reuse_warn_at_caller_sites() {
         log[1]
     );
 }
+
+#[test]
+fn a_live_text_binding_the_element_cant_apply_warns_once_naming_the_conflict_and_call_site() {
+    let _clock = FakeStallClock::new();
+    take_log();
+    let line = line!() + 3;
+    fn view(_: &u32, _: &mut Cx<u32>) -> El {
+        let value = crate::LiveText::new("0:00");
+        col().child(crate::el::text("0:00").spans([crate::Span::new(0, 1).weight(700.0)]).live_text(&value))
+    }
+    let mut rt = Runtime::new(0u32, view, (200.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.update(|n, _| *n += 1);
+    rt.frame(1.0 / 60.0);
+    let log = take_log();
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert!(
+        log[0].contains("`live_text`")
+            && log[0].contains("`.spans(..)`")
+            && log[0].contains(&format!("{}:{line}:", file!()))
+            && log[0].contains("RUNE_PERF_WARN=0"),
+        "{}",
+        log[0]
+    );
+}
+
+#[test]
+fn a_live_text_binding_on_a_non_text_element_warns_at_the_call() {
+    take_log();
+    let line = line!() + 1;
+    let _ = col().live_text(&crate::LiveText::new("x"));
+    let log = take_log();
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert!(log[0].contains("not a text element") && log[0].contains(&format!("{}:{line}:", file!())), "{}", log[0]);
+}
+
+#[test]
+fn a_live_text_binding_on_wrapped_or_truncated_text_does_not_warn() {
+    let _clock = FakeStallClock::new();
+    take_log();
+    fn view(_: &u32, _: &mut Cx<u32>) -> El {
+        let value = crate::LiveText::new("caption");
+        col().children([
+            crate::el::text("caption").size(160.0, 40.0).max_lines(2).live_text(&value),
+            crate::el::text("caption").truncate().live_text(&value),
+            crate::el::text("caption").truncate_fade().live_text(&value),
+        ])
+    }
+    let mut rt = Runtime::new(0u32, view, (200.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    assert_eq!(take_log(), Vec::<String>::new());
+}
