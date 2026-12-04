@@ -1,0 +1,1 @@
+- **`rune::set_app_id` takes owned ids:** `set_app_id` now accepts `impl Into<String>` instead of `&'static str`, so an app can pass an id built at runtime (a test build's suffixed id, an id from config) without leaking a `String`. Literal callers compile unchanged; the first call still wins.

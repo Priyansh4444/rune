@@ -133,7 +133,7 @@ impl Default for Chrome {
 type TreeHook = std::sync::Arc<dyn Fn(&mut Value) + Send + Sync>;
 
 static EXTRA: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-static APP_ID: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+static APP_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 static TREE_HOOK: std::sync::RwLock<Option<TreeHook>> = std::sync::RwLock::new(None);
 
 /// Registers a hook that runs on each element tree JSON (`--tree`, `--tree-at`, `--desktop --tree`)
@@ -176,13 +176,26 @@ pub(crate) fn write_tree_file(path: &std::path::Path, text: &str) {
 /// so compositors match them to the app's `.desktop` entry, icon and window rules. Call before
 /// `run`. Override per window with [`App::app_id`](crate::App::app_id) or
 /// [`WindowSpec::app_id`](crate::WindowSpec::app_id).
-pub fn set_app_id(id: &'static str) {
-    APP_ID.set(id).ok();
+///
+/// Takes a literal or an id built at runtime (a test or dev build's suffixed id, an id read from
+/// a config file), so the caller never has to leak a `String` to get a `&'static str`. The
+/// first call wins; later calls are ignored.
+///
+/// ```no_run
+/// // A literal works as before; so does an id built at runtime.
+/// let id = match std::env::var("APP_ID_SUFFIX") {
+///     Ok(suffix) => format!("io.example.App.{suffix}"),
+///     Err(_) => "io.example.App".to_owned(),
+/// };
+/// rune::set_app_id(id);
+/// ```
+pub fn set_app_id(id: impl Into<String>) {
+    APP_ID.set(id.into()).ok();
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn app_id() -> Option<&'static str> {
-    APP_ID.get().copied()
+    APP_ID.get().map(String::as_str)
 }
 
 /// Command-line arguments Rune didn't recognise, in order, for the app to interpret. Ready
