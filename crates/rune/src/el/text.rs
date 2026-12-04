@@ -103,11 +103,21 @@ impl El {
     /// let el = text("Placeholder").size(160.0, 40.0).max_lines(2).live_text(&caption);
     /// caption.set("Live caption that wraps and elides inside the box");
     /// ```
+    #[track_caller]
     pub fn live_text(mut self, value: &crate::LiveText) -> Self {
         if self.cold.input.is_none()
             && let Some(spec) = &mut self.text
         {
-            spec.cold.live = Some(value.clone());
+            let cold = &mut *spec.cold;
+            cold.live = Some(value.clone());
+            #[cfg(debug_assertions)]
+            { cold.live_site = Some(std::panic::Location::caller()); }
+        } else {
+            #[cfg(debug_assertions)]
+            crate::tooling::perf_warn::live_text_ignored(
+                std::panic::Location::caller(),
+                if self.text.is_none() { "it is not a text element" } else { "it is an editable text field" },
+            );
         }
         self
     }

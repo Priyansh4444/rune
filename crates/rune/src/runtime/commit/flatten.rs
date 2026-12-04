@@ -67,6 +67,55 @@ fn resolve_path_and_id(
     (path, id)
 }
 
+/// What keeps a [`El::live_text`](crate::El::live_text) binding from replacing this text's
+/// string in place, as the reason a debug warning gives; `None` when the binding applies.
+fn live_text_conflict(t: &TextSpec, input: Option<&InputSpec>) -> Option<&'static str> {
+    let c = &t.cold;
+    Some(if input.is_some() {
+        "it is an editable text field"
+    } else if t.redacted {
+        "it has `.secure()`"
+    } else if !t.spans.is_empty() {
+        "it has rich `.spans(..)`"
+    } else if t.reveal >= 0.0 {
+        "it has `.reveal(..)`"
+    } else if c.advance_in.is_some() {
+        "it has `.advance_in(..)`"
+    } else if !c.links.is_empty() {
+        "it has links"
+    } else if !c.pills.is_empty() {
+        "it has pills"
+    } else if !c.isolates.is_empty() {
+        "it has `.isolate(..)` ranges"
+    } else if !c.rings.is_empty() {
+        "it has `.span_ring(..)` ranges"
+    } else if !c.strikes.is_empty() {
+        "it has `.strike(..)` ranges"
+    } else if !c.overlines.is_empty() {
+        "it has `.overline(..)` ranges"
+    } else if !c.span_boxes.is_empty() {
+        "it has `.span_box(..)` ranges"
+    } else if !c.no_wrap_ranges.is_empty() {
+        "it has `.no_wrap_range(..)` ranges"
+    } else if !c.span_styles.is_empty() {
+        "it has `.span_family(..)` or `.span_features(..)` ranges"
+    } else if !c.highlights.is_empty() {
+        "it has `.text_highlights(..)`"
+    } else if !c.line_fills.is_empty() {
+        "it has `.line_fills(..)`"
+    } else if !c.blocks.is_empty() || !c.soft_breaks.is_empty() {
+        "it has rich-text blocks or soft breaks"
+    } else if !c.uncopied.is_empty() {
+        "it has `.uncopied(..)` ranges"
+    } else if c.trailing_last_line.is_some() {
+        "it has `.trailing_on_last_line(..)`"
+    } else if !c.line_widgets.is_empty() {
+        "it has `.line_widget(..)`"
+    } else {
+        return None;
+    })
+}
+
 fn prepare_text(
     text: &mut Option<crate::cold::SharedBox<TextSpec>>,
     input: Option<&InputSpec>,
@@ -119,31 +168,14 @@ fn prepare_text(
             t.conceal();
         }
     }
-    if let Some(t) = text && t.cold.live.is_some() {
-        let incompatible = input.is_some()
-            || t.redacted
-            || !t.spans.is_empty()
-            || t.reveal >= 0.0
-            || t.cold.advance_in.is_some()
-            || !t.cold.links.is_empty()
-            || !t.cold.pills.is_empty()
-            || !t.cold.isolates.is_empty()
-            || !t.cold.rings.is_empty()
-            || !t.cold.strikes.is_empty()
-            || !t.cold.overlines.is_empty()
-            || !t.cold.span_boxes.is_empty()
-            || !t.cold.no_wrap_ranges.is_empty()
-            || !t.cold.span_styles.is_empty()
-            || !t.cold.highlights.is_empty()
-            || !t.cold.line_fills.is_empty()
-            || !t.cold.blocks.is_empty()
-            || !t.cold.soft_breaks.is_empty()
-            || !t.cold.uncopied.is_empty()
-            || t.cold.trailing_last_line.is_some()
-            || !t.cold.line_widgets.is_empty();
-        if incompatible {
-            t.cold.live = None;
+    if let Some(t) = text && t.cold.live.is_some() && let Some(conflict) = live_text_conflict(t, input) {
+        #[cfg(debug_assertions)]
+        if let Some(site) = t.cold.live_site {
+            crate::tooling::perf_warn::live_text_ignored(site, conflict);
         }
+        #[cfg(not(debug_assertions))]
+        let _ = conflict;
+        t.cold.live = None;
     }
     if let Some(pt) = text.as_deref().and_then(TextSpec::positioned) {
         let secure_measure = text.as_ref().is_some_and(|t| t.redacted);
